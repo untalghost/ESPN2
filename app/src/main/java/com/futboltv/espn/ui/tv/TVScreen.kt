@@ -9,15 +9,21 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
@@ -60,6 +66,7 @@ import com.futboltv.espn.data.update.AppUpdateStatus
 import com.futboltv.espn.ui.player.TVPlayerScreen
 import com.futboltv.espn.ui.viewmodel.ChannelsViewModel
 import com.futboltv.espn.ui.viewmodel.MatchViewModel
+import com.futboltv.espn.ui.viewmodel.SettingsTab
 import com.futboltv.espn.ui.viewmodel.SettingsViewModel
 import com.futboltv.espn.ui.viewmodel.TVMainViewModel
 import com.futboltv.espn.ui.viewmodel.TVPlayerViewModel
@@ -119,11 +126,25 @@ fun TVScreen(
                     false
                 }
         ) {
-            // Main Content (stays composed to preserve scroll and selection position,
-            // but blocks focus while full-screen player is active)
-            Row(
+            val uState = mainUiState.appUpdateState
+            val hasUpdateAvailable = uState.updateAvailable ||
+                uState.status == AppUpdateStatus.READY_TO_INSTALL ||
+                uState.status == AppUpdateStatus.UPDATE_AVAILABLE
+
+            val showUpdateBanner = !mainUiState.isUpdateBannerDismissed &&
+                (uState.status == AppUpdateStatus.UPDATE_AVAILABLE ||
+                    uState.status == AppUpdateStatus.DOWNLOADING ||
+                    uState.status == AppUpdateStatus.READY_TO_INSTALL)
+
+            val isBusy = mainUiState.isSyncing || mainUiState.premiumState.isGenerating
+            val busyMessage = mainUiState.premiumState.statusMessage
+                ?: mainUiState.syncMessage
+                ?: "Sincronizando canales IPTV..."
+
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
                     .onFocusChanged { hasMainContentFocus = it.hasFocus }
                     .focusProperties {
                         canFocus = !isPlayingFullScreen
@@ -135,105 +156,127 @@ fun TVScreen(
                     }
                     .focusGroup()
             ) {
-                // Left Navigation Sidebar
-                TVSidebar(
-                    currentSection = mainUiState.currentSection,
-                    onSelectSection = { mainViewModel.selectSection(it) },
-                    isServerRunning = mainUiState.isServerRunning,
-                    serverUrl = mainUiState.remoteUrl,
-                    premiumState = mainUiState.premiumState,
-                    onGenerateM3uClick = { mainViewModel.generateAndSyncPremiumM3u() },
-                    activeNavFocusRequester = activeNavFocusRequester
-                )
+                val useSidebar = maxWidth >= 700.dp
+                val sidebarWidth = if (maxWidth >= 960.dp) 216.dp else 184.dp
 
-                // Main Screen Content Area
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxSize()
-                ) {
-                    val isBusy = mainUiState.isSyncing || mainUiState.premiumState.isGenerating
-                    val busyMessage = mainUiState.premiumState.statusMessage
-                        ?: mainUiState.syncMessage
-                        ?: "Sincronizando canales IPTV automáticamente..."
+                val mainContent: @Composable (Modifier) -> Unit = { contentModifier ->
+                    Column(modifier = contentModifier) {
+                        if (isBusy || !mainUiState.syncError.isNullOrBlank() || !mainUiState.syncMessage.isNullOrBlank()) {
+                            SyncStatusBanner(
+                                isSyncing = isBusy,
+                                busyMessage = busyMessage,
+                                successMessage = mainUiState.syncMessage,
+                                errorMessage = mainUiState.syncError,
+                                onRetry = {
+                                    mainViewModel.retrySync()
+                                    runCatching { activeNavFocusRequester.requestFocus() }
+                                },
+                                onOpenSettings = {
+                                    mainViewModel.openSettingsTab(SettingsTab.PLAYLISTS)
+                                },
+                                onDismiss = {
+                                    mainViewModel.dismissSyncError()
+                                    mainViewModel.dismissSyncMessage()
+                                    runCatching { activeNavFocusRequester.requestFocus() }
+                                }
+                            )
+                        }
 
-                    if (isBusy || !mainUiState.syncError.isNullOrBlank() || !mainUiState.syncMessage.isNullOrBlank()) {
-                        SyncStatusBanner(
-                            isSyncing = isBusy,
-                            busyMessage = busyMessage,
-                            successMessage = mainUiState.syncMessage,
-                            errorMessage = mainUiState.syncError,
-                            onRetry = {
-                                mainViewModel.retrySync()
-                                runCatching { activeNavFocusRequester.requestFocus() }
-                            },
-                            onOpenSettings = { mainViewModel.selectSection(TVSection.SETTINGS) },
-                            onDismiss = {
-                                mainViewModel.dismissSyncError()
-                                mainViewModel.dismissSyncMessage()
-                                runCatching { activeNavFocusRequester.requestFocus() }
-                            }
-                        )
-                    }
+                        if (showUpdateBanner) {
+                            AppUpdateBanner(
+                                updateState = uState,
+                                onInstallOrDownload = { mainViewModel.installOrDownloadUpdate() },
+                                onOpenSettings = {
+                                    mainViewModel.openSettingsTab(SettingsTab.UPDATES)
+                                },
+                                onDismiss = {
+                                    mainViewModel.dismissUpdateBanner()
+                                    runCatching { activeNavFocusRequester.requestFocus() }
+                                }
+                            )
+                        }
 
-                    val uState = mainUiState.appUpdateState
-                    val showUpdateBanner = !mainUiState.isUpdateBannerDismissed &&
-                        (uState.status == AppUpdateStatus.UPDATE_AVAILABLE ||
-                            uState.status == AppUpdateStatus.DOWNLOADING ||
-                            uState.status == AppUpdateStatus.READY_TO_INSTALL)
-
-                    if (showUpdateBanner) {
-                        AppUpdateBanner(
-                            updateState = uState,
-                            onInstallOrDownload = { mainViewModel.installOrDownloadUpdate() },
-                            onOpenSettings = { mainViewModel.selectSection(TVSection.SETTINGS) },
-                            onDismiss = {
-                                mainViewModel.dismissUpdateBanner()
-                                runCatching { activeNavFocusRequester.requestFocus() }
-                            }
-                        )
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                    ) {
-                        when (mainUiState.currentSection) {
-                            TVSection.MATCHES -> {
-                                MatchesScreen(
-                                    viewModel = matchViewModel,
-                                    isPlayerOpen = isPlayingFullScreen,
-                                    fallbackFocusRequester = activeNavFocusRequester,
-                                    onMatchClick = { match ->
-                                        playerViewModel.playMatch(match)
-                                        isPlayingFullScreen = true
-                                    }
-                                )
-                            }
-                            TVSection.CHANNELS -> {
-                                ChannelsScreen(
-                                    viewModel = channelsViewModel,
-                                    isPlayerOpen = isPlayingFullScreen,
-                                    fallbackFocusRequester = activeNavFocusRequester,
-                                    onChannelClick = { channel ->
-                                        playerViewModel.playChannel(channel)
-                                        isPlayingFullScreen = true
-                                    }
-                                )
-                            }
-                            TVSection.SETTINGS -> {
-                                SettingsScreen(
-                                    viewModel = settingsViewModel,
-                                    fallbackFocusRequester = activeNavFocusRequester
-                                )
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                        ) {
+                            when (mainUiState.currentSection) {
+                                TVSection.MATCHES -> {
+                                    MatchesScreen(
+                                        viewModel = matchViewModel,
+                                        isPlayerOpen = isPlayingFullScreen,
+                                        fallbackFocusRequester = activeNavFocusRequester,
+                                        onMatchClick = { match ->
+                                            playerViewModel.playMatch(match)
+                                            isPlayingFullScreen = true
+                                        }
+                                    )
+                                }
+                                TVSection.CHANNELS -> {
+                                    ChannelsScreen(
+                                        viewModel = channelsViewModel,
+                                        isPlayerOpen = isPlayingFullScreen,
+                                        fallbackFocusRequester = activeNavFocusRequester,
+                                        onChannelClick = { channel ->
+                                            playerViewModel.playChannel(channel)
+                                            isPlayingFullScreen = true
+                                        }
+                                    )
+                                }
+                                TVSection.SETTINGS -> {
+                                    SettingsScreen(
+                                        viewModel = settingsViewModel,
+                                        selectedTab = mainUiState.selectedSettingsTab,
+                                        onSelectTab = { mainViewModel.selectSettingsTab(it) },
+                                        fallbackFocusRequester = activeNavFocusRequester
+                                    )
+                                }
                             }
                         }
                     }
                 }
+
+                if (useSidebar) {
+                    Row(modifier = Modifier.fillMaxSize()) {
+                        TVSidebar(
+                            currentSection = mainUiState.currentSection,
+                            onSelectSection = { mainViewModel.selectSection(it) },
+                            isServerRunning = mainUiState.isServerRunning,
+                            serverUrl = mainUiState.remoteUrl,
+                            appVersionName = uState.currentVersionName,
+                            hasUpdateAvailable = hasUpdateAvailable,
+                            premiumState = mainUiState.premiumState,
+                            onGenerateM3uClick = { mainViewModel.generateAndSyncPremiumM3u() },
+                            activeNavFocusRequester = activeNavFocusRequester,
+                            sidebarWidth = sidebarWidth
+                        )
+                        mainContent(
+                            Modifier
+                                .weight(1f)
+                                .fillMaxSize()
+                        )
+                    }
+                } else {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        mainContent(
+                            Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                        )
+                        TVBottomBar(
+                            currentSection = mainUiState.currentSection,
+                            onSelectSection = { mainViewModel.selectSection(it) },
+                            hasUpdateAvailable = hasUpdateAvailable,
+                            premiumState = mainUiState.premiumState,
+                            onGenerateM3uClick = { mainViewModel.generateAndSyncPremiumM3u() },
+                            activeNavFocusRequester = activeNavFocusRequester
+                        )
+                    }
+                }
             }
 
-            // Full-screen Player Overlay (preserves underlying screen state when dismissed)
+            // Full-screen Player Overlay (always edge-to-edge)
             if (isPlayingFullScreen) {
                 BackHandler {
                     playerViewModel.stopPlayback()
@@ -251,6 +294,7 @@ fun TVScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SyncStatusBanner(
     isSyncing: Boolean,
@@ -273,46 +317,47 @@ private fun SyncStatusBanner(
         else -> Color(0xFF00E676)
     }
 
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 24.dp, vertical = 10.dp)
+            .padding(horizontal = 16.dp, vertical = 8.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(bgColor)
             .border(BorderStroke(1.dp, borderColor), RoundedCornerShape(12.dp))
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.weight(1f)
+            modifier = Modifier.fillMaxWidth()
         ) {
             if (isSyncing) {
                 CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(16.dp),
                     color = Color(0xFF29B6F6),
                     strokeWidth = 2.dp
                 )
-                Spacer(modifier = Modifier.width(12.dp))
+                Spacer(modifier = Modifier.width(10.dp))
                 Text(
                     text = busyMessage,
                     color = Color.White,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             } else if (isError) {
                 Icon(
                     imageVector = Icons.Default.Warning,
                     contentDescription = null,
                     tint = Color(0xFFFF5252),
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
-                    text = errorMessage ?: "Error al sincronizar IPTV",
+                    text = errorMessage,
                     color = Color.White,
-                    fontSize = 13.sp,
+                    fontSize = 12.5.sp,
                     fontWeight = FontWeight.Medium,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -322,13 +367,13 @@ private fun SyncStatusBanner(
                     imageVector = Icons.Default.CheckCircle,
                     contentDescription = null,
                     tint = Color(0xFF00E676),
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
                     text = successMessage ?: "Sincronización completada",
                     color = Color.White,
-                    fontSize = 13.sp,
+                    fontSize = 12.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -337,9 +382,9 @@ private fun SyncStatusBanner(
         }
 
         if (!isSyncing) {
-            Row(
+            FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 if (isError) {
                     BannerActionButton(
@@ -363,6 +408,7 @@ private fun SyncStatusBanner(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AppUpdateBanner(
     updateState: AppUpdateState,
@@ -374,24 +420,23 @@ private fun AppUpdateBanner(
     val isReady = updateState.status == AppUpdateStatus.READY_TO_INSTALL
     val versionLabel = updateState.latestVersionName?.let { "v$it" } ?: "nueva"
 
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 24.dp, vertical = 8.dp)
+            .padding(horizontal = 16.dp, vertical = 6.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(Color(0xFF13263A))
             .border(BorderStroke(1.dp, Color(0xFF29B6F6)), RoundedCornerShape(12.dp))
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.weight(1f)
+            modifier = Modifier.fillMaxWidth()
         ) {
             if (isDownloading) {
                 CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(16.dp),
                     color = Color(0xFF29B6F6),
                     strokeWidth = 2.dp
                 )
@@ -400,18 +445,18 @@ private fun AppUpdateBanner(
                     imageVector = Icons.Default.SystemUpdate,
                     contentDescription = null,
                     tint = Color(0xFF00E676),
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(18.dp)
                 )
             }
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(10.dp))
             Text(
                 text = when {
                     isDownloading -> "Descargando actualización $versionLabel (${(updateState.downloadProgress * 100).toInt()}%)..."
-                    isReady -> "Actualización $versionLabel descargada y lista para instalar"
-                    else -> "Nueva actualización disponible en GitHub ($versionLabel)"
+                    isReady -> "Actualización $versionLabel lista para instalar"
+                    else -> "Nueva actualización disponible ($versionLabel)"
                 },
                 color = Color.White,
-                fontSize = 13.sp,
+                fontSize = 12.5.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
@@ -419,9 +464,9 @@ private fun AppUpdateBanner(
         }
 
         if (!isDownloading) {
-            Row(
+            FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 BannerActionButton(
                     text = if (isReady) "Instalar" else "Actualizar",
@@ -469,7 +514,7 @@ private fun BannerActionButton(
             tint = if (isFocused) Color(0xFF0F141E) else Color.White,
             modifier = Modifier.size(14.dp)
         )
-        Spacer(modifier = Modifier.width(4.dp))
+        Spacer(modifier = Modifier.width(5.dp))
         Text(
             text = text,
             color = if (isFocused) Color(0xFF0F141E) else Color.White,
@@ -493,26 +538,26 @@ private fun TVSplashScreen() {
         ) {
             Box(
                 modifier = Modifier
-                    .size(110.dp)
-                    .clip(RoundedCornerShape(28.dp))
+                    .size(104.dp)
+                    .clip(RoundedCornerShape(26.dp))
                     .background(Color(0xFF141C2B))
-                    .border(BorderStroke(2.dp, Color(0xFF00E676)), RoundedCornerShape(28.dp)),
+                    .border(BorderStroke(2.dp, Color(0xFF00E676)), RoundedCornerShape(26.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Default.Tv,
                     contentDescription = null,
                     tint = Color(0xFF00E676),
-                    modifier = Modifier.size(56.dp)
+                    modifier = Modifier.size(52.dp)
                 )
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(18.dp))
 
             Text(
                 text = "FÚTBOL TV",
                 color = Color.White,
-                fontSize = 32.sp,
+                fontSize = 30.sp,
                 fontWeight = FontWeight.Black,
                 letterSpacing = 2.sp
             )
@@ -526,7 +571,7 @@ private fun TVSplashScreen() {
                 fontWeight = FontWeight.Medium
             )
 
-            Spacer(modifier = Modifier.height(32.dp))
+            Spacer(modifier = Modifier.height(28.dp))
 
             CircularProgressIndicator(
                 modifier = Modifier.size(28.dp),

@@ -9,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -19,10 +20,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.SportsSoccer
@@ -30,6 +33,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -46,6 +50,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.futboltv.espn.data.model.FootballMatch
@@ -84,138 +89,178 @@ fun MatchesScreen(
         wasPlayerOpen = isPlayerOpen
     }
 
-    Column(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(Color(0xFF101622))
-            .padding(24.dp)
     ) {
-        // Screen Title Header + Search Bar
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+        val isWide = maxWidth >= 680.dp
+        val columns = when {
+            maxWidth >= 1040.dp -> 3
+            maxWidth >= 540.dp -> 2
+            else -> 1
+        }
+        val horizontalPadding = if (isWide) 24.dp else 16.dp
+        val liveCount = uiState.matches.count { it.status == MatchStatus.LIVE }
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = horizontalPadding, vertical = 16.dp)
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Default.SportsSoccer,
-                        contentDescription = null,
-                        tint = Color(0xFF00E676),
-                        modifier = Modifier.size(32.dp)
+            if (isWide) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    MatchesTitleBlock(
+                        liveCount = liveCount,
+                        modifier = Modifier.weight(1f)
                     )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Text(
-                        text = "PARTIDOS DE FÚTBOL EN VIVO",
-                        color = Color.White,
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 0.5.sp
+                    Spacer(modifier = Modifier.width(16.dp))
+                    SearchBarTV(
+                        query = uiState.searchQuery,
+                        onQueryChange = { viewModel.updateSearchQuery(it) },
+                        onClear = { viewModel.clearSearch() },
+                        placeholder = "Buscar equipo o liga...",
+                        modifier = Modifier.width(290.dp)
                     )
                 }
-                Spacer(modifier = Modifier.height(4.dp))
-                val liveCount = uiState.matches.count { it.status == MatchStatus.LIVE }
-                Text(
-                    text = "$liveCount partidos transmitiéndose ahora mismo en alta definición",
-                    color = Color(0xFFA0AEC0),
-                    fontSize = 14.sp
+            } else {
+                MatchesTitleBlock(
+                    liveCount = liveCount,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                SearchBarTV(
+                    query = uiState.searchQuery,
+                    onQueryChange = { viewModel.updateSearchQuery(it) },
+                    onClear = { viewModel.clearSearch() },
+                    placeholder = "Buscar equipo o liga...",
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
 
-            Spacer(modifier = Modifier.width(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
-            SearchBarTV(
-                query = uiState.searchQuery,
-                onQueryChange = { viewModel.updateSearchQuery(it) },
-                onClear = { viewModel.clearSearch() },
-                placeholder = "Buscar equipo o liga...",
-                modifier = Modifier.width(320.dp)
-            )
-        }
-
-        Spacer(modifier = Modifier.height(20.dp))
-
-        // Filter Bar (Chips)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            MatchFilter.entries.forEachIndexed { index, filter ->
-                FilterChipTV(
-                    label = filter.label,
-                    isSelected = uiState.selectedFilter == filter,
-                    onClick = { viewModel.setFilter(filter) },
-                    modifier = if (index == 0) Modifier.focusRequester(firstFilterFocusRequester) else Modifier
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(20.dp))
-
-        // Matches Grid
-        if (uiState.isLoading) {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
+            // Scrollable Filter Chips
+            LazyRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                CircularProgressIndicator(color = Color(0xFF00E676))
-            }
-        } else if (uiState.filteredMatches.isEmpty()) {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(
-                        imageVector = Icons.Default.SportsSoccer,
-                        contentDescription = null,
-                        tint = Color(0xFF4A5568),
-                        modifier = Modifier.size(64.dp)
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text(
-                        text = "No hay partidos disponibles para esta categoría",
-                        color = Color(0xFFA0AEC0),
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Medium
+                itemsIndexed(MatchFilter.entries) { index, filter ->
+                    FilterChipTV(
+                        label = filter.label,
+                        isSelected = uiState.selectedFilter == filter,
+                        onClick = { viewModel.setFilter(filter) },
+                        modifier = if (index == 0) Modifier.focusRequester(firstFilterFocusRequester) else Modifier
                     )
                 }
             }
-        } else {
-            LazyVerticalGrid(
-                state = gridState,
-                columns = GridCells.Fixed(2),
-                contentPadding = PaddingValues(bottom = 24.dp),
-                horizontalArrangement = Arrangement.spacedBy(20.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp),
-                modifier = Modifier.fillMaxSize()
-            ) {
-                items(
-                    items = uiState.filteredMatches,
-                    key = { it.id },
-                    contentType = { "match" }
-                ) { match ->
-                    val itemFocusRequester = remember(match.id) {
-                        focusRequesters.getOrPut(match.id) { FocusRequester() }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Matches Grid
+            if (uiState.isLoading) {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(color = Color(0xFF00E676))
+                }
+            } else if (uiState.filteredMatches.isEmpty()) {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            imageVector = Icons.Default.SportsSoccer,
+                            contentDescription = null,
+                            tint = Color(0xFF4A5568),
+                            modifier = Modifier.size(56.dp)
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = "No hay partidos disponibles en esta categoría",
+                            color = Color(0xFFA0AEC0),
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium
+                        )
                     }
-                    androidx.compose.runtime.DisposableEffect(match.id) {
-                        onDispose {
-                            if (lastSelectedMatchId != match.id) {
-                                focusRequesters.remove(match.id)
+                }
+            } else {
+                LazyVerticalGrid(
+                    state = gridState,
+                    columns = GridCells.Fixed(columns),
+                    contentPadding = PaddingValues(bottom = 24.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    items(
+                        items = uiState.filteredMatches,
+                        key = { it.id },
+                        contentType = { "match" }
+                    ) { match ->
+                        val itemFocusRequester = remember(match.id) {
+                            focusRequesters.getOrPut(match.id) { FocusRequester() }
+                        }
+                        DisposableEffect(match.id) {
+                            onDispose {
+                                if (lastSelectedMatchId != match.id) {
+                                    focusRequesters.remove(match.id)
+                                }
                             }
                         }
+                        MatchCard(
+                            match = match,
+                            onClick = {
+                                lastSelectedMatchId = match.id
+                                onMatchClick(match)
+                            },
+                            modifier = Modifier.focusRequester(itemFocusRequester)
+                        )
                     }
-                    MatchCard(
-                        match = match,
-                        onClick = {
-                            lastSelectedMatchId = match.id
-                            onMatchClick(match)
-                        },
-                        modifier = Modifier.focusRequester(itemFocusRequester)
-                    )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun MatchesTitleBlock(
+    liveCount: Int,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                imageVector = Icons.Default.SportsSoccer,
+                contentDescription = null,
+                tint = Color(0xFF00E676),
+                modifier = Modifier.size(26.dp)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                text = "PARTIDOS EN VIVO",
+                color = Color.White,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 0.5.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = "$liveCount en vivo ahora",
+            color = Color(0xFF8FA0B8),
+            fontSize = 12.5.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -228,21 +273,19 @@ private fun FilterChipTV(
 ) {
     var isFocused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
-        targetValue = if (isFocused) 1.05f else 1.0f,
-        animationSpec = tween(durationMillis = 150),
+        targetValue = if (isFocused) 1.04f else 1.0f,
+        animationSpec = tween(durationMillis = 120),
         label = "chipScale"
     )
-
     val interactionSource = remember { MutableInteractionSource() }
 
     val bgColor = when {
         isFocused -> Color(0xFF00E676)
         isSelected -> Color(0xFFE50914)
-        else -> Color(0xFF1E2638)
+        else -> Color(0xFF1B2334)
     }
-
     val textColor = when {
-        isFocused -> Color(0xFF0F141E)
+        isFocused -> Color(0xFF0B0F17)
         isSelected -> Color.White
         else -> Color(0xFFCBD5E0)
     }
@@ -253,11 +296,11 @@ private fun FilterChipTV(
                 scaleX = scale
                 scaleY = scale
             }
-            .clip(RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(18.dp))
             .background(bgColor)
             .border(
                 border = if (isFocused) BorderStroke(2.dp, Color.White) else BorderStroke(1.dp, Color(0xFF2C364C)),
-                shape = RoundedCornerShape(20.dp)
+                shape = RoundedCornerShape(18.dp)
             )
             .onFocusChanged { isFocused = it.isFocused }
             .clickable(
@@ -265,13 +308,14 @@ private fun FilterChipTV(
                 indication = null,
                 onClick = onClick
             )
-            .padding(horizontal = 18.dp, vertical = 10.dp)
+            .padding(horizontal = 16.dp, vertical = 9.dp)
     ) {
         Text(
             text = label,
             color = textColor,
-            fontSize = 14.sp,
-            fontWeight = if (isSelected || isFocused) FontWeight.Bold else FontWeight.Medium
+            fontSize = 13.sp,
+            fontWeight = if (isSelected || isFocused) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1
         )
     }
 }

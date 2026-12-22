@@ -23,12 +23,20 @@ import kotlinx.coroutines.launch
 
 enum class TVSection(val title: String) {
     MATCHES("Partidos"),
-    CHANNELS("Canales de Fútbol"),
-    SETTINGS("Servidor Web & Config")
+    CHANNELS("Canales"),
+    SETTINGS("Ajustes")
+}
+
+enum class SettingsTab(val title: String) {
+    PLAYLISTS("Listas IPTV"),
+    AUTO_M3U("PlayList TV"),
+    SERVER("Servidor Web"),
+    UPDATES("Actualizaciones")
 }
 
 data class TVMainUiState(
     val currentSection: TVSection = TVSection.MATCHES,
+    val selectedSettingsTab: SettingsTab = SettingsTab.PLAYLISTS,
     val isServerRunning: Boolean = false,
     val localIp: String = "127.0.0.1",
     val port: Int = 8080,
@@ -127,6 +135,19 @@ class TVMainViewModel(
 
     fun selectSection(section: TVSection) {
         _uiState.update { it.copy(currentSection = section) }
+    }
+
+    fun selectSettingsTab(tab: SettingsTab) {
+        _uiState.update { it.copy(selectedSettingsTab = tab) }
+    }
+
+    fun openSettingsTab(tab: SettingsTab) {
+        _uiState.update {
+            it.copy(
+                currentSection = TVSection.SETTINGS,
+                selectedSettingsTab = tab
+            )
+        }
     }
 
     fun generateAndSyncPremiumM3u() {

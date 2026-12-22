@@ -9,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -49,6 +50,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.futboltv.espn.data.iptv.ChannelCategoryHelper
@@ -100,135 +102,149 @@ fun ChannelsScreen(
         wasPlayerOpen = isPlayerOpen
     }
 
-    Column(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(Color(0xFF101622))
-            .padding(horizontal = 24.dp, vertical = 16.dp)
     ) {
-        // Search Bar Only (compact header so channels get maximum screen space)
-        SearchBarTV(
-            query = uiState.searchQuery,
-            onQueryChange = { viewModel.updateSearchQuery(it) },
-            onClear = { viewModel.clearSearch() },
-            placeholder = "Buscar canal o torneo...",
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        // Categories Row
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            itemsIndexed(
-                items = uiState.categories,
-                key = { _, category -> category }
-            ) { index, category ->
-                val count = uiState.categoryCounts[category]
-                val label = if (count != null) "$category ($count)" else category
-                CategoryTabTV(
-                    title = label,
-                    isSelected = uiState.selectedCategory == category,
-                    onClick = { viewModel.selectCategory(category) },
-                    modifier = if (index == 0) Modifier.focusRequester(firstCategoryFocusRequester) else Modifier
-                )
-            }
+        val columns = when {
+            maxWidth >= 1050.dp -> 4
+            maxWidth >= 700.dp -> 3
+            maxWidth >= 420.dp -> 2
+            else -> 1
         }
+        val horizontalPadding = if (maxWidth >= 700.dp) 24.dp else 16.dp
 
-        Spacer(modifier = Modifier.height(20.dp))
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = horizontalPadding, vertical = 14.dp)
+        ) {
+            // Search Bar Only (compact header so channels get maximum screen space)
+            SearchBarTV(
+                query = uiState.searchQuery,
+                onQueryChange = { viewModel.updateSearchQuery(it) },
+                onClear = { viewModel.clearSearch() },
+                placeholder = "Buscar canal o torneo...",
+                modifier = Modifier.fillMaxWidth()
+            )
 
-        // Channels Grid
-        if (uiState.isLoading) {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Categories Row
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                CircularProgressIndicator(color = Color(0xFF00E676))
-            }
-        } else if (uiState.filteredChannels.isEmpty()) {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(
-                        imageVector = Icons.Default.Tv,
-                        contentDescription = null,
-                        tint = Color(0xFF4A5568),
-                        modifier = Modifier.size(64.dp)
+                itemsIndexed(
+                    items = uiState.categories,
+                    key = { _, category -> category }
+                ) { index, category ->
+                    val count = uiState.categoryCounts[category]
+                    val label = if (count != null) "$category ($count)" else category
+                    CategoryTabTV(
+                        title = label,
+                        isSelected = uiState.selectedCategory == category,
+                        onClick = { viewModel.selectCategory(category) },
+                        modifier = if (index == 0) Modifier.focusRequester(firstCategoryFocusRequester) else Modifier
                     )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text(
-                        text = if (uiState.searchQuery.isNotBlank()) {
-                            "No se encontraron canales para \"${uiState.searchQuery.trim()}\""
-                        } else {
-                            "No se encontraron canales en esta categoría"
-                        },
-                        color = Color(0xFFA0AEC0),
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                    if (uiState.searchQuery.isNotBlank() &&
-                        uiState.selectedCategory != ChannelCategoryHelper.CATEGORY_ALL
-                    ) {
-                        Spacer(modifier = Modifier.height(16.dp))
-                        CategoryTabTV(
-                            title = "Buscar en Todos los canales",
-                            isSelected = true,
-                            onClick = { viewModel.searchInAllCategories() }
-                        )
-                    }
                 }
             }
-        } else {
-            LazyVerticalGrid(
-                state = gridState,
-                columns = GridCells.Fixed(3),
-                contentPadding = PaddingValues(bottom = 24.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-                modifier = Modifier.fillMaxSize()
-            ) {
-                items(
-                    items = uiState.filteredChannels,
-                    key = { it.id },
-                    contentType = { "channel" }
-                ) { channel ->
-                    val itemFocusRequester = remember(channel.id) {
-                        focusRequesters.getOrPut(channel.id) { FocusRequester() }
-                    }
-                    DisposableEffect(channel.id) {
-                        onDispose {
-                            if (lastSelectedChannelId != channel.id) {
-                                focusRequesters.remove(channel.id)
-                            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Channels Grid
+            if (uiState.isLoading) {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(color = Color(0xFF00E676))
+                }
+            } else if (uiState.filteredChannels.isEmpty()) {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            imageVector = Icons.Default.Tv,
+                            contentDescription = null,
+                            tint = Color(0xFF4A5568),
+                            modifier = Modifier.size(56.dp)
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = if (uiState.searchQuery.isNotBlank()) {
+                                "No se encontraron canales para \"${uiState.searchQuery.trim()}\""
+                            } else {
+                                "No se encontraron canales en esta categoría"
+                            },
+                            color = Color(0xFFA0AEC0),
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium,
+                            textAlign = TextAlign.Center
+                        )
+                        if (uiState.searchQuery.isNotBlank() &&
+                            uiState.selectedCategory != ChannelCategoryHelper.CATEGORY_ALL
+                        ) {
+                            Spacer(modifier = Modifier.height(14.dp))
+                            CategoryTabTV(
+                                title = "Buscar en Todos los canales",
+                                isSelected = true,
+                                onClick = { viewModel.searchInAllCategories() }
+                            )
                         }
                     }
-                    ChannelCard(
-                        channel = channel,
-                        onClick = {
-                            lastSelectedChannelId = channel.id
-                            onChannelClick(channel)
-                        },
-                        onToggleFavorite = { viewModel.toggleFavorite(channel) },
-                        modifier = Modifier.focusRequester(itemFocusRequester)
-                    )
                 }
+            } else {
+                LazyVerticalGrid(
+                    state = gridState,
+                    columns = GridCells.Fixed(columns),
+                    contentPadding = PaddingValues(bottom = 24.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    items(
+                        items = uiState.filteredChannels,
+                        key = { it.id },
+                        contentType = { "channel" }
+                    ) { channel ->
+                        val itemFocusRequester = remember(channel.id) {
+                            focusRequesters.getOrPut(channel.id) { FocusRequester() }
+                        }
+                        DisposableEffect(channel.id) {
+                            onDispose {
+                                if (lastSelectedChannelId != channel.id) {
+                                    focusRequesters.remove(channel.id)
+                                }
+                            }
+                        }
+                        ChannelCard(
+                            channel = channel,
+                            onClick = {
+                                lastSelectedChannelId = channel.id
+                                onChannelClick(channel)
+                            },
+                            onToggleFavorite = { viewModel.toggleFavorite(channel) },
+                            modifier = Modifier.focusRequester(itemFocusRequester)
+                        )
+                    }
 
-                if (uiState.isLoadingMore) {
-                    item(span = { GridItemSpan(3) }, contentType = "loading") {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            CircularProgressIndicator(
-                                color = Color(0xFF00E676),
-                                modifier = Modifier.size(28.dp)
-                            )
+                    if (uiState.isLoadingMore) {
+                        item(span = { GridItemSpan(columns) }, contentType = "loading") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(16.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CircularProgressIndicator(
+                                    color = Color(0xFF00E676),
+                                    modifier = Modifier.size(28.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -246,21 +262,19 @@ private fun CategoryTabTV(
 ) {
     var isFocused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
-        targetValue = if (isFocused) 1.05f else 1.0f,
+        targetValue = if (isFocused) 1.04f else 1.0f,
         animationSpec = tween(durationMillis = 120),
         label = "categoryScale"
     )
-
     val interactionSource = remember { MutableInteractionSource() }
 
     val bgColor = when {
         isFocused -> Color(0xFF00E676)
-        isSelected -> Color(0xFF2B3A55)
+        isSelected -> Color(0xFF23324B)
         else -> Color(0xFF1B2232)
     }
-
     val textColor = when {
-        isFocused -> Color(0xFF0F141E)
+        isFocused -> Color(0xFF0B0F17)
         isSelected -> Color(0xFF00E676)
         else -> Color(0xFFCBD5E0)
     }
@@ -283,13 +297,14 @@ private fun CategoryTabTV(
                 indication = null,
                 onClick = onClick
             )
-            .padding(horizontal = 20.dp, vertical = 10.dp)
+            .padding(horizontal = 16.dp, vertical = 9.dp)
     ) {
         Text(
             text = title,
             color = textColor,
-            fontSize = 14.sp,
-            fontWeight = if (isSelected || isFocused) FontWeight.Bold else FontWeight.Medium
+            fontSize = 13.sp,
+            fontWeight = if (isSelected || isFocused) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1
         )
     }
 }

@@ -57,7 +57,10 @@ class AppUpdateManager private constructor(
     val state: StateFlow<AppUpdateState> = _state.asStateFlow()
 
     private fun loadInitialState(): AppUpdateState {
-        val savedToken = prefs.getString(KEY_GITHUB_TOKEN, "").orEmpty()
+        // Public repository: remove any legacy token previously stored
+        if (prefs.contains(KEY_LEGACY_GITHUB_TOKEN)) {
+            prefs.edit().remove(KEY_LEGACY_GITHUB_TOKEN).apply()
+        }
         val cachedApk = File(getUpdatesDir(), UPDATE_APK_NAME).takeIf { it.exists() && it.length() > 0L }
         return AppUpdateState(
             repo = BuildConfig.GITHUB_REPO,
@@ -65,7 +68,6 @@ class AppUpdateManager private constructor(
             currentVersionCode = BuildConfig.VERSION_CODE,
             currentCommitSha = BuildConfig.GIT_COMMIT_SHA,
             autoUpdateEnabled = prefs.getBoolean(KEY_AUTO_UPDATE, true),
-            hasTokenConfigured = savedToken.isNotBlank(),
             downloadedApkPath = cachedApk?.absolutePath,
             lastCheckedAtMillis = prefs.getLong(KEY_LAST_CHECKED_AT, 0L)
         )
@@ -101,17 +103,11 @@ class AppUpdateManager private constructor(
         }
     }
 
-    private fun buildApiRequest(url: String, acceptHeader: String = "application/vnd.github+json"): Request {
-        val token = prefs.getString(KEY_GITHUB_TOKEN, "").orEmpty().trim()
+    private fun buildPublicRequest(url: String, acceptHeader: String = "application/vnd.github+json"): Request {
         return Request.Builder()
             .url(url)
             .header("Accept", acceptHeader)
             .header("User-Agent", "ESPN-FutbolTV-Updater")
-            .apply {
-                if (token.isNotBlank()) {
-                    header("Authorization", "Bearer $token")
-                }
-            }
             .get()
             .build()
     }
@@ -143,13 +139,10 @@ class AppUpdateManager private constructor(
                 prefs.edit().putLong(KEY_LAST_CHECKED_AT, now).apply()
 
                 if (releaseResult == null) {
-                    val hasToken = prefs.getString(KEY_GITHUB_TOKEN, "").orEmpty().isNotBlank()
                     val msg = if (latestCommit != null) {
                         val sha = latestCommit.sha.take(7)
                         val title = latestCommit.commit?.message?.lineSequence()?.firstOrNull().orEmpty()
                         "Último cambio en GitHub ($sha: $title), pero aún no hay un Release con APK publicado."
-                    } else if (!hasToken) {
-                        "No se encontraron releases en $repo. Si el repositorio es privado, hazlo público o agrega un Token de GitHub."
                     } else {
                         "No se encontró ningún Release publicado en $repo todavía."
                     }
@@ -216,7 +209,6 @@ class AppUpdateManager private constructor(
                             releaseNotes = releaseResult.body?.trim(),
                             apkAssetName = apkAsset.name,
                             apkBrowserUrl = apkAsset.browserDownloadUrl,
-                            apkApiUrl = apkAsset.apiUrl,
                             apkSizeBytes = apkAsset.size,
                             downloadedApkPath = if (alreadyDownloaded) cachedApkFile.absolutePath else null,
                             lastCheckedAtMillis = now,
@@ -291,7 +283,7 @@ class AppUpdateManager private constructor(
     }
 
     private fun fetchLatestRelease(repo: String): GitHubReleaseDto? {
-        val latestReq = buildApiRequest("https://api.github.com/repos/$repo/releases/latest")
+        val latestReq = buildPublicRequest("https://api.github.com/repos/$repo/releases/latest")
         executeWithProxyFallback(request = latestReq).use { response ->
             if (response.isSuccessful) {
                 return json.decodeFromString<GitHubReleaseDto>(response.body.string())
@@ -302,7 +294,7 @@ class AppUpdateManager private constructor(
         }
 
         // Fallback: list releases (includes prereleases or releases if /latest returned 404)
-        val listReq = buildApiRequest("https://api.github.com/repos/$repo/releases?per_page=1")
+        val listReq = buildPublicRequest("https://api.github.com/repos/$repo/releases?per_page=1")
         executeWithProxyFallback(request = listReq).use { response ->
             if (response.isSuccessful) {
                 val list = json.decodeFromString<List<GitHubReleaseDto>>(response.body.string())
@@ -314,7 +306,7 @@ class AppUpdateManager private constructor(
 
     private fun fetchLatestCommit(repo: String): GitHubCommitDto? {
         for (branch in listOf("master", "main")) {
-            val req = buildApiRequest("https://api.github.com/repos/$repo/commits/$branch")
+            val req = buildPublicRequest("https://api.github.com/repos/$repo/commits/$branch")
             runCatching {
                 executeWithProxyFallback(request = req).use { response ->
                     if (response.isSuccessful) {
@@ -327,16 +319,15 @@ class AppUpdateManager private constructor(
     }
 
     private fun fetchRemoteVersionJson(asset: GitHubAssetDto): RemoteVersionJsonDto? {
-        val hasToken = prefs.getString(KEY_GITHUB_TOKEN, "").orEmpty().isNotBlank()
-        val url = if (hasToken && asset.apiUrl.isNotBlank()) asset.apiUrl else asset.browserDownloadUrl
+        val url = asset.browserDownloadUrl
         if (url.isBlank()) return null
 
         return runCatching {
-            val req = if (hasToken && asset.apiUrl.isNotBlank()) {
-                buildApiRequest(url, acceptHeader = "application/octet-stream")
-            } else {
-                Request.Builder().url(url).header("User-Agent", "ESPN-FutbolTV-Updater").get().build()
-            }
+            val req = Request.Builder()
+                .url(url)
+                .header("User-Agent", "ESPN-FutbolTV-Updater")
+                .get()
+                .build()
             executeWithProxyFallback(request = req).use { response ->
                 if (response.isSuccessful) {
                     json.decodeFromString<RemoteVersionJsonDto>(response.body.string())
@@ -350,12 +341,7 @@ class AppUpdateManager private constructor(
     suspend fun downloadAndInstallUpdate(releaseId: Long = 0L): Boolean = withContext(Dispatchers.IO) {
         downloadMutex.withLock {
             val current = _state.value
-            val hasToken = prefs.getString(KEY_GITHUB_TOKEN, "").orEmpty().isNotBlank()
-            val downloadUrl = if (hasToken && !current.apkApiUrl.isNullOrBlank()) {
-                current.apkApiUrl
-            } else {
-                current.apkBrowserUrl
-            }
+            val downloadUrl = current.apkBrowserUrl
 
             if (downloadUrl.isNullOrBlank()) {
                 _state.update {
@@ -381,15 +367,11 @@ class AppUpdateManager private constructor(
             val finalFile = File(updatesDir, UPDATE_APK_NAME)
 
             try {
-                val request = if (hasToken && !current.apkApiUrl.isNullOrBlank()) {
-                    buildApiRequest(downloadUrl, acceptHeader = "application/octet-stream")
-                } else {
-                    Request.Builder()
-                        .url(downloadUrl)
-                        .header("User-Agent", "ESPN-FutbolTV-Updater")
-                        .get()
-                        .build()
-                }
+                val request = Request.Builder()
+                    .url(downloadUrl)
+                    .header("User-Agent", "ESPN-FutbolTV-Updater")
+                    .get()
+                    .build()
 
                 // Use a dedicated download client with longer read timeout
                 val downloadClient = okHttpClient.newBuilder()
@@ -519,34 +501,14 @@ class AppUpdateManager private constructor(
         _state.update { it.copy(autoUpdateEnabled = enabled) }
     }
 
-    fun setGitHubToken(token: String) {
-        val clean = token.trim()
-        if (clean.isBlank()) {
-            prefs.edit().remove(KEY_GITHUB_TOKEN).apply()
-        } else {
-            prefs.edit().putString(KEY_GITHUB_TOKEN, clean).apply()
-        }
-        _state.update {
-            it.copy(
-                hasTokenConfigured = clean.isNotBlank(),
-                statusMessage = if (clean.isNotBlank()) "Token de GitHub guardado" else "Token de GitHub eliminado",
-                errorMessage = null
-            )
-        }
-    }
-
-    fun clearStatusMessages() {
-        _state.update { it.copy(statusMessage = null, errorMessage = null) }
-    }
-
     companion object {
         private const val PREFS_NAME = "app_update_prefs"
         private const val KEY_AUTO_UPDATE = "auto_update_enabled"
-        private const val KEY_GITHUB_TOKEN = "github_token"
+        private const val KEY_LEGACY_GITHUB_TOKEN = "github_token"
         private const val KEY_LAST_CHECKED_AT = "last_checked_at_millis"
         private const val KEY_DOWNLOADED_RELEASE_ID = "downloaded_release_id"
         private const val UPDATE_APK_NAME = "espn-update.apk"
-        private const val STARTUP_THROTTLE_MS = 15 * 60_000L
+        private const val STARTUP_THROTTLE_MS = 5 * 60_000L
 
         private val VERSION_CODE_BODY_REGEX = Regex("""versionCode\s*[:=]\s*(\d+)""", RegexOption.IGNORE_CASE)
         private val COMMIT_SHA_BODY_REGEX = Regex("""`([0-9a-fA-F]{7,40})`""")

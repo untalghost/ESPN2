@@ -271,20 +271,6 @@ class SettingsViewModel(
         }
     }
 
-    fun saveGitHubUpdateToken(token: String) {
-        appUpdateManager.setGitHubToken(token)
-        viewModelScope.launch(Dispatchers.IO) {
-            val state = appUpdateManager.checkForUpdates(autoDownloadAndInstall = false)
-            _uiState.update {
-                if (state.errorMessage != null) {
-                    it.copy(error = state.errorMessage, message = null)
-                } else {
-                    it.copy(message = state.statusMessage, error = null)
-                }
-            }
-        }
-    }
-
     fun startServer() {
         viewModelScope.launch {
             webServer.startServer()
