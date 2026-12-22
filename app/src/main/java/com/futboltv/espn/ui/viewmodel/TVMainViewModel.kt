@@ -7,6 +7,8 @@ import androidx.lifecycle.viewModelScope
 import com.futboltv.espn.data.iptv.premium.PremiumM3uAutoManager
 import com.futboltv.espn.data.iptv.premium.PremiumM3uState
 import com.futboltv.espn.data.repository.IPTVRepository
+import com.futboltv.espn.data.update.AppUpdateManager
+import com.futboltv.espn.data.update.AppUpdateState
 import com.futboltv.espn.data.utils.SeedDataHelper
 import com.futboltv.espn.server.EmbeddedWebServer
 import com.futboltv.espn.utils.NetworkUtils
@@ -36,7 +38,9 @@ data class TVMainUiState(
     val syncError: String? = null,
     val syncMessage: String? = null,
     val syncedChannelCount: Int = 0,
-    val premiumState: PremiumM3uState = PremiumM3uState()
+    val premiumState: PremiumM3uState = PremiumM3uState(),
+    val appUpdateState: AppUpdateState = AppUpdateState(),
+    val isUpdateBannerDismissed: Boolean = false
 )
 
 class TVMainViewModel(
@@ -46,7 +50,13 @@ class TVMainViewModel(
 ) : ViewModel() {
 
     private val premiumManager = PremiumM3uAutoManager.getInstance(context)
-    private val _uiState = MutableStateFlow(TVMainUiState(premiumState = premiumManager.state.value))
+    private val appUpdateManager = AppUpdateManager.getInstance(context)
+    private val _uiState = MutableStateFlow(
+        TVMainUiState(
+            premiumState = premiumManager.state.value,
+            appUpdateState = appUpdateManager.state.value
+        )
+    )
     val uiState: StateFlow<TVMainUiState> = _uiState.asStateFlow()
 
     private var messageClearJob: Job? = null
@@ -79,6 +89,12 @@ class TVMainViewModel(
             }
         }
 
+        viewModelScope.launch {
+            appUpdateManager.state.collect { uState ->
+                _uiState.update { it.copy(appUpdateState = uState) }
+            }
+        }
+
         viewModelScope.launch(Dispatchers.IO) {
             // Let first UI frame render smoothly before starting embedded Ktor server
             delay(150)
@@ -101,6 +117,11 @@ class TVMainViewModel(
                 }
             }
             premiumManager.startMonitor(repository)
+        }
+
+        viewModelScope.launch(Dispatchers.IO) {
+            delay(2_000L)
+            appUpdateManager.checkAndAutoUpdateIfNeeded(force = false)
         }
     }
 
@@ -148,7 +169,23 @@ class TVMainViewModel(
                 forceCheckServer = true,
                 renewOnlyIfAutoEnabled = true
             )
+            appUpdateManager.checkAndAutoUpdateIfNeeded(force = false)
         }
+    }
+
+    fun installOrDownloadUpdate() {
+        val current = appUpdateManager.state.value
+        if (!current.downloadedApkPath.isNullOrBlank()) {
+            appUpdateManager.installDownloadedApk()
+        } else {
+            viewModelScope.launch(Dispatchers.IO) {
+                appUpdateManager.downloadAndInstallUpdate()
+            }
+        }
+    }
+
+    fun dismissUpdateBanner() {
+        _uiState.update { it.copy(isUpdateBannerDismissed = true) }
     }
 
     private fun showTransientSyncMessage(msg: String) {

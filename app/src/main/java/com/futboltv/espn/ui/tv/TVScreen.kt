@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.CircularProgressIndicator
@@ -54,6 +55,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.futboltv.espn.data.update.AppUpdateState
+import com.futboltv.espn.data.update.AppUpdateStatus
 import com.futboltv.espn.ui.player.TVPlayerScreen
 import com.futboltv.espn.ui.viewmodel.ChannelsViewModel
 import com.futboltv.espn.ui.viewmodel.MatchViewModel
@@ -168,6 +171,24 @@ fun TVScreen(
                             onDismiss = {
                                 mainViewModel.dismissSyncError()
                                 mainViewModel.dismissSyncMessage()
+                                runCatching { activeNavFocusRequester.requestFocus() }
+                            }
+                        )
+                    }
+
+                    val uState = mainUiState.appUpdateState
+                    val showUpdateBanner = !mainUiState.isUpdateBannerDismissed &&
+                        (uState.status == AppUpdateStatus.UPDATE_AVAILABLE ||
+                            uState.status == AppUpdateStatus.DOWNLOADING ||
+                            uState.status == AppUpdateStatus.READY_TO_INSTALL)
+
+                    if (showUpdateBanner) {
+                        AppUpdateBanner(
+                            updateState = uState,
+                            onInstallOrDownload = { mainViewModel.installOrDownloadUpdate() },
+                            onOpenSettings = { mainViewModel.selectSection(TVSection.SETTINGS) },
+                            onDismiss = {
+                                mainViewModel.dismissUpdateBanner()
                                 runCatching { activeNavFocusRequester.requestFocus() }
                             }
                         )
@@ -332,6 +353,86 @@ private fun SyncStatusBanner(
                         onClick = onOpenSettings
                     )
                 }
+                BannerActionButton(
+                    text = "Ocultar",
+                    icon = Icons.Default.Close,
+                    onClick = onDismiss
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppUpdateBanner(
+    updateState: AppUpdateState,
+    onInstallOrDownload: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val isDownloading = updateState.status == AppUpdateStatus.DOWNLOADING
+    val isReady = updateState.status == AppUpdateStatus.READY_TO_INSTALL
+    val versionLabel = updateState.latestVersionName?.let { "v$it" } ?: "nueva"
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp, vertical = 8.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0xFF13263A))
+            .border(BorderStroke(1.dp, Color(0xFF29B6F6)), RoundedCornerShape(12.dp))
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.weight(1f)
+        ) {
+            if (isDownloading) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    color = Color(0xFF29B6F6),
+                    strokeWidth = 2.dp
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Default.SystemUpdate,
+                    contentDescription = null,
+                    tint = Color(0xFF00E676),
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Text(
+                text = when {
+                    isDownloading -> "Descargando actualización $versionLabel (${(updateState.downloadProgress * 100).toInt()}%)..."
+                    isReady -> "Actualización $versionLabel descargada y lista para instalar"
+                    else -> "Nueva actualización disponible en GitHub ($versionLabel)"
+                },
+                color = Color.White,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        if (!isDownloading) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                BannerActionButton(
+                    text = if (isReady) "Instalar" else "Actualizar",
+                    icon = Icons.Default.SystemUpdate,
+                    onClick = onInstallOrDownload
+                )
+                BannerActionButton(
+                    text = "Detalles",
+                    icon = Icons.Default.Settings,
+                    onClick = onOpenSettings
+                )
                 BannerActionButton(
                     text = "Ocultar",
                     icon = Icons.Default.Close,

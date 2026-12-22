@@ -5,6 +5,11 @@ plugins {
     alias(libs.plugins.jetbrains.kotlin.plugin.serialization)
 }
 
+val ciRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
+val appVersionCode = if (ciRunNumber != null && ciRunNumber > 0) ciRunNumber + 1 else 1
+val appVersionName = if (ciRunNumber != null && ciRunNumber > 0) "1.0.$ciRunNumber" else "1.0"
+val gitCommitSha = System.getenv("GITHUB_SHA")?.take(7).orEmpty().ifBlank { "local" }
+
 android {
     namespace = "com.futboltv.espn"
     compileSdk {
@@ -15,8 +20,11 @@ android {
         applicationId = "com.futboltv.espn"
         minSdk = 29
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = appVersionCode
+        versionName = appVersionName
+
+        buildConfigField("String", "GITHUB_REPO", "\"untalghost/ESPN2\"")
+        buildConfigField("String", "GIT_COMMIT_SHA", "\"$gitCommitSha\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -35,6 +43,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 

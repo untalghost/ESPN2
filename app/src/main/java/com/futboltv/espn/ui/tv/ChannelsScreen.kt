@@ -11,14 +11,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -106,56 +104,18 @@ fun ChannelsScreen(
         modifier = modifier
             .fillMaxSize()
             .background(Color(0xFF101622))
-            .padding(24.dp)
+            .padding(horizontal = 24.dp, vertical = 16.dp)
     ) {
-        // Title Header + Search Bar
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Default.Tv,
-                        contentDescription = null,
-                        tint = Color(0xFF00E676),
-                        modifier = Modifier.size(32.dp)
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Text(
-                        text = "CANALES DE FÚTBOL & DEPORTES",
-                        color = Color.White,
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 0.5.sp
-                    )
-                }
-                Spacer(modifier = Modifier.height(4.dp))
-                val subtitleText = if (uiState.searchQuery.isNotBlank()) {
-                    "${uiState.totalInSelectedCategory} resultados para \"${uiState.searchQuery.trim()}\" en ${uiState.selectedCategory}"
-                } else {
-                    "${uiState.totalInSelectedCategory} canales en ${uiState.selectedCategory}"
-                }
-                Text(
-                    text = subtitleText,
-                    color = Color(0xFFA0AEC0),
-                    fontSize = 14.sp
-                )
-            }
+        // Search Bar Only (compact header so channels get maximum screen space)
+        SearchBarTV(
+            query = uiState.searchQuery,
+            onQueryChange = { viewModel.updateSearchQuery(it) },
+            onClear = { viewModel.clearSearch() },
+            placeholder = "Buscar canal o torneo...",
+            modifier = Modifier.fillMaxWidth()
+        )
 
-            Spacer(modifier = Modifier.width(16.dp))
-
-            SearchBarTV(
-                query = uiState.searchQuery,
-                onQueryChange = { viewModel.updateSearchQuery(it) },
-                onClear = { viewModel.clearSearch() },
-                placeholder = "Buscar canal o torneo...",
-                modifier = Modifier.width(340.dp)
-            )
-        }
-
-        Spacer(modifier = Modifier.height(20.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
         // Categories Row
         LazyRow(

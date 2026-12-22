@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -47,6 +48,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -77,6 +79,7 @@ import androidx.compose.ui.unit.sp
 import com.futboltv.espn.data.iptv.premium.ListaPremiumClient
 import com.futboltv.espn.data.iptv.premium.PremiumM3uAutoManager
 import com.futboltv.espn.data.model.PlaylistType
+import com.futboltv.espn.data.update.AppUpdateStatus
 import com.futboltv.espn.ui.tv.components.ServerStatusBadge
 import com.futboltv.espn.ui.viewmodel.SettingsViewModel
 import kotlinx.coroutines.delay
@@ -98,8 +101,13 @@ fun SettingsScreen(
     var passwordVisible by remember { mutableStateOf(false) }
     var m3uUrl by remember { mutableStateOf("") }
 
+    var showGitHubTokenField by remember { mutableStateOf(false) }
+    var githubTokenInput by remember { mutableStateOf("") }
+    var githubTokenVisible by remember { mutableStateOf(false) }
+
     val serverToggleFocusRequester = remember { FocusRequester() }
     val generateM3uFocusRequester = remember { FocusRequester() }
+    val checkUpdatesFocusRequester = remember { FocusRequester() }
     val addAccountFocusRequester = remember { FocusRequester() }
 
     Column(
@@ -536,6 +544,260 @@ fun SettingsScreen(
                             contentColor = if (premiumState.autoRenewEnabled) Color(0xFF00E676) else Color(0xFFCBD5E0),
                             onClick = { viewModel.toggleAutoRenewPremiumM3u() }
                         )
+                    }
+                }
+            }
+        }
+
+        // Auto-Update from GitHub Repository Card
+        item {
+            val uState = uiState.appUpdateState
+            val isChecking = uState.status == AppUpdateStatus.CHECKING
+            val isDownloading = uState.status == AppUpdateStatus.DOWNLOADING
+            val isReadyToInstall = uState.status == AppUpdateStatus.READY_TO_INSTALL || !uState.downloadedApkPath.isNullOrBlank()
+
+            val updateBadgeText = when (uState.status) {
+                AppUpdateStatus.CHECKING -> "VERIFICANDO..."
+                AppUpdateStatus.DOWNLOADING -> "DESCARGANDO ${(uState.downloadProgress * 100).toInt()}%"
+                AppUpdateStatus.READY_TO_INSTALL -> "LISTA PARA INSTALAR"
+                AppUpdateStatus.UPDATE_AVAILABLE -> "NUEVA VERSIÓN"
+                AppUpdateStatus.UP_TO_DATE -> "ACTUALIZADO"
+                AppUpdateStatus.ERROR -> "ERROR"
+                AppUpdateStatus.IDLE -> "ACTIVO"
+            }
+            val updateBadgeColor = when (uState.status) {
+                AppUpdateStatus.CHECKING, AppUpdateStatus.DOWNLOADING -> Color(0xFF29B6F6)
+                AppUpdateStatus.READY_TO_INSTALL, AppUpdateStatus.UPDATE_AVAILABLE -> Color(0xFFFFD700)
+                AppUpdateStatus.UP_TO_DATE, AppUpdateStatus.IDLE -> Color(0xFF00E676)
+                AppUpdateStatus.ERROR -> Color(0xFFFF5252)
+            }
+
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF182030)),
+                shape = RoundedCornerShape(20.dp),
+                border = BorderStroke(1.dp, Color(0xFF29B6F6).copy(alpha = 0.45f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(24.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color(0xFF29B6F6).copy(alpha = 0.16f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.SystemUpdate,
+                                    contentDescription = null,
+                                    tint = Color(0xFF29B6F6),
+                                    modifier = Modifier.size(26.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column {
+                                Text(
+                                    text = "ACTUALIZACIÓN AUTOMÁTICA (GITHUB)",
+                                    color = Color.White,
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "Repo: ${uState.repo} • Instalada: v${uState.currentVersionName} (build ${uState.currentVersionCode} • ${uState.currentCommitSha})",
+                                    color = Color(0xFFA0AEC0),
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.width(12.dp))
+
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(updateBadgeColor.copy(alpha = 0.15f))
+                                .border(1.dp, updateBadgeColor, RoundedCornerShape(999.dp))
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = updateBadgeText,
+                                color = updateBadgeColor,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = 0.8.sp
+                            )
+                        }
+                    }
+
+                    val hasDetails = !uState.statusMessage.isNullOrBlank() ||
+                        !uState.errorMessage.isNullOrBlank() ||
+                        !uState.latestVersionName.isNullOrBlank() ||
+                        !uState.latestCommitSha.isNullOrBlank() ||
+                        isDownloading
+
+                    if (hasDetails) {
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xFF0F141E))
+                                .border(1.dp, Color(0xFF2C384E), RoundedCornerShape(12.dp))
+                                .padding(14.dp)
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (!uState.latestVersionName.isNullOrBlank() || !uState.latestCommitSha.isNullOrBlank()) {
+                                    val versionLabel = uState.latestVersionName?.let { "v$it" } ?: "—"
+                                    val commitLabel = uState.latestCommitSha?.let { " • commit $it" } ?: ""
+                                    val commitMsg = uState.latestCommitMessage?.let { " ($it)" } ?: ""
+                                    Text(
+                                        text = "Última versión en GitHub: $versionLabel$commitLabel$commitMsg",
+                                        color = Color(0xFF90CDF4),
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+
+                                val detailMessage = uState.errorMessage ?: uState.statusMessage
+                                if (!detailMessage.isNullOrBlank()) {
+                                    Text(
+                                        text = detailMessage,
+                                        color = if (uState.errorMessage != null) Color(0xFFFF8A80) else Color.White,
+                                        fontSize = 13.sp
+                                    )
+                                }
+
+                                if (isDownloading) {
+                                    LinearProgressIndicator(
+                                        progress = { uState.downloadProgress.coerceIn(0f, 1f) },
+                                        color = Color(0xFF00E676),
+                                        trackColor = Color(0xFF233044),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(6.dp)
+                                            .clip(RoundedCornerShape(999.dp))
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(18.dp))
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TVButton(
+                            text = if (isChecking) "BUSCANDO..." else "BUSCAR ACTUALIZACIÓN",
+                            icon = Icons.Default.Refresh,
+                            backgroundColor = Color(0xFF29B6F6),
+                            contentColor = Color(0xFF0F141E),
+                            onClick = {
+                                if (!isChecking && !isDownloading) {
+                                    viewModel.checkForAppUpdates()
+                                }
+                            },
+                            modifier = Modifier.focusRequester(checkUpdatesFocusRequester)
+                        )
+
+                        if (uState.updateAvailable || isReadyToInstall || isDownloading) {
+                            TVButton(
+                                text = when {
+                                    isDownloading -> "DESCARGANDO ${(uState.downloadProgress * 100).toInt()}%"
+                                    isReadyToInstall -> "INSTALAR ACTUALIZACIÓN"
+                                    else -> "ACTUALIZAR AHORA"
+                                },
+                                icon = Icons.Default.SystemUpdate,
+                                backgroundColor = Color(0xFF00E676),
+                                contentColor = Color(0xFF0F141E),
+                                onClick = {
+                                    if (!isDownloading) {
+                                        viewModel.downloadOrInstallAppUpdate()
+                                    }
+                                }
+                            )
+                        }
+
+                        TVButton(
+                            text = if (uState.autoUpdateEnabled) {
+                                "AUTO-ACTUALIZAR: ACTIVADO"
+                            } else {
+                                "AUTO-ACTUALIZAR: DESACTIVADO"
+                            },
+                            icon = Icons.Default.Autorenew,
+                            backgroundColor = if (uState.autoUpdateEnabled) Color(0xFF1B3B2B) else Color(0xFF2D3748),
+                            contentColor = if (uState.autoUpdateEnabled) Color(0xFF00E676) else Color(0xFFCBD5E0),
+                            onClick = { viewModel.toggleAutoUpdate() }
+                        )
+
+                        TVButton(
+                            text = when {
+                                showGitHubTokenField -> "OCULTAR TOKEN"
+                                uState.hasTokenConfigured -> "TOKEN PRIVADO: OK"
+                                else -> "TOKEN REPO PRIVADO"
+                            },
+                            icon = Icons.Default.Lock,
+                            backgroundColor = if (uState.hasTokenConfigured) Color(0xFF1B3B2B) else Color(0xFF233044),
+                            contentColor = if (uState.hasTokenConfigured) Color(0xFF00E676) else Color.White,
+                            onClick = { showGitHubTokenField = !showGitHubTokenField }
+                        )
+                    }
+
+                    if (showGitHubTokenField) {
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = githubTokenInput,
+                                onValueChange = { githubTokenInput = it },
+                                label = { Text("GitHub Token (solo si el repo es privado)", color = Color(0xFFA0AEC0)) },
+                                placeholder = { Text("github_pat_... o ghp_...", color = Color(0xFF718096)) },
+                                visualTransformation = if (githubTokenVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                                trailingIcon = {
+                                    IconButton(onClick = { githubTokenVisible = !githubTokenVisible }) {
+                                        Icon(
+                                            imageVector = if (githubTokenVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                                            contentDescription = if (githubTokenVisible) "Ocultar" else "Mostrar",
+                                            tint = Color(0xFFA0AEC0)
+                                        )
+                                    }
+                                },
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = Color(0xFF29B6F6),
+                                    unfocusedBorderColor = Color(0xFF2C384E),
+                                    focusedTextColor = Color.White,
+                                    unfocusedTextColor = Color.White
+                                ),
+                                modifier = Modifier.weight(1f)
+                            )
+
+                            TVButton(
+                                text = "GUARDAR TOKEN",
+                                icon = Icons.Default.CheckCircle,
+                                backgroundColor = Color(0xFF00E676),
+                                contentColor = Color(0xFF0F141E),
+                                onClick = {
+                                    viewModel.saveGitHubUpdateToken(githubTokenInput)
+                                    githubTokenInput = ""
+                                    showGitHubTokenField = false
+                                    runCatching { checkUpdatesFocusRequester.requestFocus() }
+                                }
+                            )
+                        }
                     }
                 }
             }

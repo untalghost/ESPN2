@@ -10,6 +10,9 @@ import com.futboltv.espn.data.iptv.premium.PremiumM3uState
 import com.futboltv.espn.data.model.Playlist
 import com.futboltv.espn.data.model.ServerConfig
 import com.futboltv.espn.data.repository.IPTVRepository
+import com.futboltv.espn.data.update.AppUpdateManager
+import com.futboltv.espn.data.update.AppUpdateState
+import com.futboltv.espn.data.update.AppUpdateStatus
 import com.futboltv.espn.data.utils.SeedDataHelper
 import com.futboltv.espn.server.EmbeddedWebServer
 import com.futboltv.espn.utils.NetworkUtils
@@ -34,7 +37,8 @@ data class SettingsUiState(
     val isLoading: Boolean = false,
     val message: String? = null,
     val error: String? = null,
-    val premiumState: PremiumM3uState = PremiumM3uState()
+    val premiumState: PremiumM3uState = PremiumM3uState(),
+    val appUpdateState: AppUpdateState = AppUpdateState()
 )
 
 class SettingsViewModel(
@@ -44,10 +48,12 @@ class SettingsViewModel(
 ) : ViewModel() {
 
     private val premiumManager = PremiumM3uAutoManager.getInstance(context)
+    private val appUpdateManager = AppUpdateManager.getInstance(context)
     private val _uiState = MutableStateFlow(
         SettingsUiState(
             isLoading = true,
-            premiumState = premiumManager.state.value
+            premiumState = premiumManager.state.value,
+            appUpdateState = appUpdateManager.state.value
         )
     )
     val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
@@ -56,12 +62,21 @@ class SettingsViewModel(
         loadSettings()
         observePlaylists()
         observePremiumState()
+        observeAppUpdateState()
     }
 
     private fun observePremiumState() {
         viewModelScope.launch {
             premiumManager.state.collect { pState ->
                 _uiState.update { it.copy(premiumState = pState) }
+            }
+        }
+    }
+
+    private fun observeAppUpdateState() {
+        viewModelScope.launch {
+            appUpdateManager.state.collect { uState ->
+                _uiState.update { it.copy(appUpdateState = uState) }
             }
         }
     }
@@ -206,6 +221,67 @@ class SettingsViewModel(
                 },
                 error = null
             )
+        }
+    }
+
+    fun checkForAppUpdates() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val state = appUpdateManager.checkForUpdates(autoDownloadAndInstall = false)
+            _uiState.update {
+                if (state.errorMessage != null) {
+                    it.copy(error = state.errorMessage, message = null)
+                } else {
+                    it.copy(message = state.statusMessage, error = null)
+                }
+            }
+        }
+    }
+
+    fun downloadOrInstallAppUpdate() {
+        val current = appUpdateManager.state.value
+        if (current.status == AppUpdateStatus.READY_TO_INSTALL && !current.downloadedApkPath.isNullOrBlank()) {
+            appUpdateManager.installDownloadedApk()
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val ok = appUpdateManager.downloadAndInstallUpdate()
+            val latest = appUpdateManager.state.value
+            _uiState.update {
+                if (ok) {
+                    it.copy(message = latest.statusMessage, error = null)
+                } else {
+                    it.copy(error = latest.errorMessage ?: latest.statusMessage, message = null)
+                }
+            }
+        }
+    }
+
+    fun toggleAutoUpdate() {
+        val next = !_uiState.value.appUpdateState.autoUpdateEnabled
+        appUpdateManager.setAutoUpdateEnabled(next)
+        _uiState.update {
+            it.copy(
+                message = if (next) {
+                    "Actualización automática activada: se descargará al detectar cambios en GitHub"
+                } else {
+                    "Actualización automática desactivada"
+                },
+                error = null
+            )
+        }
+    }
+
+    fun saveGitHubUpdateToken(token: String) {
+        appUpdateManager.setGitHubToken(token)
+        viewModelScope.launch(Dispatchers.IO) {
+            val state = appUpdateManager.checkForUpdates(autoDownloadAndInstall = false)
+            _uiState.update {
+                if (state.errorMessage != null) {
+                    it.copy(error = state.errorMessage, message = null)
+                } else {
+                    it.copy(message = state.statusMessage, error = null)
+                }
+            }
         }
     }
 

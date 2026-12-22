@@ -46,6 +46,9 @@ class TVPlayerViewModel(
         private const val DEFAULT_USER_AGENT =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36"
         private const val OSD_AUTO_HIDE_MS = 6000L
+        private const val MAX_AUTO_RELOAD_ATTEMPTS = 8
+        private const val BUFFERING_STALL_TIMEOUT_MS = 15_000L
+        private const val HEALTHY_RESET_DELAY_MS = 5_000L
     }
 
     private val _uiState = MutableStateFlow(TVPlayerUiState())
@@ -58,6 +61,12 @@ class TVPlayerViewModel(
     private var osdTimerJob: Job? = null
     private var failoverJob: Job? = null
     private var playlistJob: Job? = null
+    private var reconnectJob: Job? = null
+    private var bufferingTimeoutJob: Job? = null
+    private var healthyPlaybackJob: Job? = null
+
+    private var reconnectAttempts = 0
+    private var userPaused = false
 
     private fun ensurePlayerInitialized(): ExoPlayer {
         _player?.let { return it }
@@ -138,6 +147,10 @@ class TVPlayerViewModel(
 
     fun playChannel(channel: Channel, keepOsdVisible: Boolean = false) {
         ensurePlayerInitialized()
+        cancelReloadJobs()
+        reconnectAttempts = 0
+        userPaused = false
+
         val existingPlaylist = _uiState.value.playlist
         val foundIndex = existingPlaylist.indexOfFirst { c -> c.id == channel.id }
         val currentPlaylist = if (foundIndex >= 0) existingPlaylist else listOf(channel)
@@ -177,6 +190,10 @@ class TVPlayerViewModel(
 
     fun playMatch(match: FootballMatch) {
         ensurePlayerInitialized()
+        cancelReloadJobs()
+        reconnectAttempts = 0
+        userPaused = false
+
         val channel = match.channels.firstOrNull()
             ?: _uiState.value.playlist.find { it.name.contains(match.league, ignoreCase = true) }
         val streamUrls = if (match.streamUrls.isNotEmpty()) {
@@ -268,6 +285,9 @@ class TVPlayerViewModel(
         osdTimerJob?.cancel()
         failoverJob?.cancel()
         playlistJob?.cancel()
+        cancelReloadJobs()
+        reconnectAttempts = 0
+        userPaused = false
         _uiState.update {
             it.copy(
                 isPlaying = false,
@@ -281,6 +301,27 @@ class TVPlayerViewModel(
                 isOsdVisible = false
             )
         }
+    }
+
+    fun retryCurrentStream() {
+        reconnectAttempts = 0
+        userPaused = false
+        cancelReloadJobs()
+        _uiState.update {
+            it.copy(
+                activeUrlIndex = 0,
+                errorMessage = null,
+                failoverNotice = "Reconectando señal...",
+                isBuffering = true
+            )
+        }
+        prepareMediaSource()
+    }
+
+    private fun cancelReloadJobs() {
+        reconnectJob?.cancel()
+        bufferingTimeoutJob?.cancel()
+        healthyPlaybackJob?.cancel()
     }
 
     fun nextChannel(keepOsdVisible: Boolean = false) {
@@ -300,8 +341,19 @@ class TVPlayerViewModel(
     }
 
     fun togglePlayPause() {
-        _player?.let {
-            if (it.isPlaying) it.pause() else it.play()
+        _player?.let { p ->
+            if (p.isPlaying || p.playWhenReady) {
+                userPaused = true
+                cancelReloadJobs()
+                p.pause()
+            } else {
+                userPaused = false
+                if (p.playbackState == Player.STATE_ENDED || p.playbackState == Player.STATE_IDLE) {
+                    prepareMediaSource()
+                } else {
+                    p.play()
+                }
+            }
         }
         resetOsdTimer()
     }
@@ -347,37 +399,111 @@ class TVPlayerViewModel(
             it.copy(isBuffering = playbackState == Player.STATE_BUFFERING)
         }
 
-        if (playbackState == Player.STATE_READY) {
-            _uiState.update { it.copy(errorMessage = null) }
+        when (playbackState) {
+            Player.STATE_READY -> {
+                bufferingTimeoutJob?.cancel()
+                _uiState.update { it.copy(errorMessage = null) }
+                if (_player?.playWhenReady == true && !userPaused) {
+                    healthyPlaybackJob?.cancel()
+                    healthyPlaybackJob = viewModelScope.launch {
+                        delay(HEALTHY_RESET_DELAY_MS)
+                        reconnectAttempts = 0
+                        _uiState.update { it.copy(failoverNotice = null) }
+                    }
+                }
+            }
+            Player.STATE_BUFFERING -> {
+                healthyPlaybackJob?.cancel()
+                if (_player?.playWhenReady == true && !userPaused && hasActiveMedia()) {
+                    bufferingTimeoutJob?.cancel()
+                    bufferingTimeoutJob = viewModelScope.launch {
+                        delay(BUFFERING_STALL_TIMEOUT_MS)
+                        handleSignalCut(reason = "Señal congelada o sin datos")
+                    }
+                }
+            }
+            Player.STATE_ENDED -> {
+                healthyPlaybackJob?.cancel()
+                bufferingTimeoutJob?.cancel()
+                if (!userPaused && _player?.playWhenReady == true && hasActiveMedia()) {
+                    handleSignalCut(reason = "Señal interrumpida")
+                }
+            }
+            else -> Unit
         }
     }
 
     override fun onPlayerError(error: PlaybackException) {
-        handleFailover()
+        handleSignalCut(reason = "Señal cortada")
     }
 
-    private fun handleFailover() {
+    private fun hasActiveMedia(): Boolean {
+        val state = _uiState.value
+        return state.currentChannel != null || state.currentMatch != null
+    }
+
+    private fun handleSignalCut(reason: String) {
+        if (userPaused || !hasActiveMedia()) return
+        cancelReloadJobs()
+
         val state = _uiState.value
         val urls = getAvailableStreamUrls(state)
+        if (urls.isEmpty()) {
+            _uiState.update {
+                it.copy(
+                    errorMessage = "No hay URL de transmisión disponible",
+                    isBuffering = false,
+                    failoverNotice = null
+                )
+            }
+            return
+        }
 
         if (state.activeUrlIndex < urls.size - 1) {
             val nextUrlIndex = state.activeUrlIndex + 1
             _uiState.update {
                 it.copy(
                     activeUrlIndex = nextUrlIndex,
-                    failoverNotice = "Fallo en stream primario, intentando respaldo $nextUrlIndex..."
+                    errorMessage = null,
+                    isBuffering = true,
+                    failoverNotice = "$reason. Probando enlace de respaldo (${nextUrlIndex + 1}/${urls.size})..."
                 )
             }
-            prepareMediaSource()
+            reconnectJob = viewModelScope.launch {
+                delay(500L)
+                if (!userPaused && hasActiveMedia()) {
+                    prepareMediaSource()
+                }
+            }
+            return
+        }
 
-            // Clear notice after 3 seconds
-            failoverJob?.cancel()
-            failoverJob = viewModelScope.launch {
-                delay(3000)
-                _uiState.update { it.copy(failoverNotice = null) }
+        if (reconnectAttempts < MAX_AUTO_RELOAD_ATTEMPTS) {
+            reconnectAttempts += 1
+            val backoffMs = minOf(1500L + (reconnectAttempts - 1) * 1000L, 6000L)
+            _uiState.update {
+                it.copy(
+                    activeUrlIndex = 0,
+                    errorMessage = null,
+                    isBuffering = true,
+                    failoverNotice = "$reason. Recargando señal automáticamente ($reconnectAttempts/$MAX_AUTO_RELOAD_ATTEMPTS)..."
+                )
+            }
+            reconnectJob = viewModelScope.launch {
+                delay(backoffMs)
+                if (!userPaused && hasActiveMedia()) {
+                    prepareMediaSource()
+                }
             }
         } else {
-            _uiState.update { it.copy(errorMessage = "Error de reproducción: Todos los streams han fallado.", isBuffering = false) }
+            failoverJob?.cancel()
+            _uiState.update {
+                it.copy(
+                    isBuffering = false,
+                    failoverNotice = null,
+                    errorMessage = "No se pudo recuperar la señal después de $MAX_AUTO_RELOAD_ATTEMPTS intentos automáticos."
+                )
+            }
         }
     }
 
@@ -514,6 +640,7 @@ class TVPlayerViewModel(
         osdTimerJob?.cancel()
         failoverJob?.cancel()
         playlistJob?.cancel()
+        cancelReloadJobs()
     }
 
     class Factory(

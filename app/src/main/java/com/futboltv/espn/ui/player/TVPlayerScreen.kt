@@ -52,6 +52,7 @@ import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -121,6 +122,7 @@ fun TVPlayerScreen(
     val playPauseFocusRequester = remember { FocusRequester() }
     val audioButtonFocusRequester = remember { FocusRequester() }
     val qualityButtonFocusRequester = remember { FocusRequester() }
+    val errorRetryFocusRequester = remember { FocusRequester() }
     val errorBackFocusRequester = remember { FocusRequester() }
 
     var hasPlayerFocus by remember { mutableStateOf(false) }
@@ -161,7 +163,7 @@ fun TVPlayerScreen(
         when {
             uiState.errorMessage != null -> {
                 delay(30)
-                runCatching { errorBackFocusRequester.requestFocus() }
+                runCatching { errorRetryFocusRequester.requestFocus() }
             }
             uiState.showAudioDialog || uiState.showQualityDialog -> {
                 // Dialog manages its own focus
@@ -238,7 +240,7 @@ fun TVPlayerScreen(
                         if (isDpadNav || isDpadSelect) {
                             when {
                                 uiState.errorMessage != null -> {
-                                    runCatching { errorBackFocusRequester.requestFocus() }
+                                    runCatching { errorRetryFocusRequester.requestFocus() }
                                     return@onPreviewKeyEvent true
                                 }
                                 uiState.isOsdVisible -> {
@@ -417,12 +419,33 @@ fun TVPlayerScreen(
                     textAlign = TextAlign.Center
                 )
                 Spacer(modifier = Modifier.height(22.dp))
-                OsdControlButton(
-                    icon = Icons.AutoMirrored.Filled.NavigateBefore,
-                    label = "Volver",
-                    onClick = onBack,
-                    modifier = Modifier.focusRequester(errorBackFocusRequester)
-                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OsdControlButton(
+                        icon = Icons.Default.Refresh,
+                        label = "Reintentar ahora",
+                        onClick = { viewModel.retryCurrentStream() },
+                        modifier = Modifier
+                            .focusRequester(errorRetryFocusRequester)
+                            .focusProperties {
+                                left = FocusRequester.Cancel
+                                right = errorBackFocusRequester
+                            }
+                    )
+                    OsdControlButton(
+                        icon = Icons.AutoMirrored.Filled.NavigateBefore,
+                        label = "Volver",
+                        onClick = onBack,
+                        modifier = Modifier
+                            .focusRequester(errorBackFocusRequester)
+                            .focusProperties {
+                                left = errorRetryFocusRequester
+                                right = FocusRequester.Cancel
+                            }
+                    )
+                }
             }
         }
 
