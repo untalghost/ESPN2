@@ -1,0 +1,56 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="160dp"
+    android:height="90dp"
+    android:viewportWidth="320"
+    android:viewportHeight="180">
+
+    <!-- Fondo rojo deportivo estilo ESPN para Android TV Banner -->
+    <path android:pathData="M0,0h320v180h-320z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="320"
+                android:endY="180"
+                android:startX="0"
+                android:startY="0"
+                android:type="linear">
+                <item
+                    android:color="#E50914"
+                    android:offset="0.0" />
+                <item
+                    android:color="#CC0000"
+                    android:offset="0.6" />
+                <item
+                    android:color="#880000"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Brillo diagonal -->
+    <path
+        android:fillAlpha="0.08"
+        android:fillColor="#FFFFFF"
+        android:pathData="M0,0 L190,0 L95,180 L0,180 Z" />
+
+    <!-- Logotipo ESPN escalado y centrado en el banner 320x180 -->
+    <group
+        android:scaleX="3.1"
+        android:scaleY="3.1"
+        android:translateX="-7.4"
+        android:translateY="-77.4">
+        <!-- E -->
+        <path android:fillColor="#FFFFFF" android:pathData="M25.6,45.0 L38.6,45.0 L37.88,48.6 L24.88,48.6 Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M24.52,50.4 L36.52,50.4 L35.68,54.6 L27.88,54.6 L27.04,58.8 L35.84,58.8 L35.0,63.0 L22.0,63.0 Z" />
+        <!-- S -->
+        <path android:fillColor="#FFFFFF" android:pathData="M41.1,45.0 L54.1,45.0 L53.38,48.6 L40.38,48.6 Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M40.02,50.4 L53.02,50.4 L50.5,63.0 L37.5,63.0 L38.34,58.8 L47.14,58.8 L47.98,54.6 L39.18,54.6 Z" />
+        <!-- P -->
+        <path android:fillColor="#FFFFFF" android:pathData="M56.6,45.0 L69.6,45.0 L68.88,48.6 L55.88,48.6 Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M55.52,50.4 L59.72,50.4 L59.12,53.4 L63.72,53.4 L64.32,50.4 L68.52,50.4 L67.08,57.6 L58.28,57.6 L57.2,63.0 L53.0,63.0 Z" />
+        <!-- N -->
+        <path android:fillColor="#FFFFFF" android:pathData="M72.1,45.0 L78.1,45.0 L77.38,48.6 L71.38,48.6 Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M81.9,45.0 L86.1,45.0 L85.38,48.6 L81.18,48.6 Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M71.02,50.4 L77.02,50.4 L79.5,57.0 L80.82,50.4 L85.02,50.4 L82.5,63.0 L76.8,63.0 L73.98,56.6 L72.7,63.0 L68.5,63.0 Z" />
+    </group>
+</vector>

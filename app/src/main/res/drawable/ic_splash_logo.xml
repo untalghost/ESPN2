@@ -1,0 +1,55 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="160dp"
+    android:height="160dp"
+    android:viewportWidth="160"
+    android:viewportHeight="160">
+
+    <!-- Outer Circular Glow Background -->
+    <path
+        android:fillColor="#151E2E"
+        android:pathData="M80,10 A70,70 0 1,1 79.9,10 Z" />
+
+    <!-- Outer Ring Accent -->
+    <path
+        android:strokeColor="#00E676"
+        android:strokeWidth="2.5"
+        android:pathData="M80,12 A68,68 0 1,1 79.9,12 Z" />
+
+    <!-- TV Screen Body -->
+    <path
+        android:fillColor="#0C1017"
+        android:strokeColor="#25334A"
+        android:strokeWidth="2"
+        android:pathData="M42,42 h76 c6,0 10,4 10,10 v52 c0,6 -4,10 -10,10 h-76 c-6,0 -10,-4 -10,-10 v-52 c0,-6 4,-10 10,-10 z" />
+
+    <!-- TV Stand -->
+    <path
+        android:strokeColor="#00E676"
+        android:strokeWidth="3"
+        android:strokeLineCap="round"
+        android:pathData="M70,114 L62,126 M90,114 L98,126 M52,126 L108,126" />
+
+    <!-- Soccer Ball Circle inside TV -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:strokeColor="#00E676"
+        android:strokeWidth="2"
+        android:pathData="M80,54 A22,22 0 1,1 79.9,54 Z" />
+
+    <!-- Soccer Ball Central Pentagon -->
+    <path
+        android:fillColor="#0C1017"
+        android:pathData="M80,69 L88,75 L85,84 L75,84 L72,75 Z" />
+
+    <!-- Soccer Ball Seams -->
+    <path
+        android:strokeColor="#0C1017"
+        android:strokeWidth="1.8"
+        android:strokeLineCap="round"
+        android:pathData="M80,69 L80,55 M88,75 L99,73 M85,84 L92,94 M75,84 L68,94 M72,75 L61,73" />
+
+    <!-- LIVE Indicator Badge -->
+    <path
+        android:fillColor="#00E676"
+        android:pathData="M48,50 h18 c2,0 4,2 4,4 v0 c0,2 -2,4 -4,4 h-18 c-2,0 -4,-2 -4,-4 v0 c0,-2 2,-4 4,-4 z" />
+</vector>
